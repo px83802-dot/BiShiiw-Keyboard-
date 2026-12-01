@@ -1,0 +1,100 @@
+name: BiShii'w Keyboard APK Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - master
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      # 1. Checkout Repository
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      # 2. Setup Java 17
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      # 3. Setup Gradle
+      - name: Setup Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      # 4. Setup Android SDK
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      # 5. Accept Android Licenses
+      - name: Accept Android Licenses
+        run: |
+          yes | sdkmanager --licenses || true
+
+      # 6. Install Android SDK
+      - name: Install Android SDK 35
+        run: |
+          sdkmanager --install "platforms;android-35"
+          sdkmanager --install "build-tools;35.0.0"
+
+      # 7. Extract Project ZIP
+      - name: Extract BiShiiw Keyboard ZIP
+        run: |
+          ZIP_FILE=$(find . -maxdepth 1 -type f \
+            -iname "Bishiiw_Keyboard_GitHub_Project_With_Icon.zip" \
+            | head -n 1)
+
+          if [ -z "$ZIP_FILE" ]; then
+            echo "ERROR: Project ZIP not found!"
+            exit 1
+          fi
+
+          mkdir -p project
+
+          unzip -o "$ZIP_FILE" -d project
+
+          echo "Project extracted successfully!"
+
+      # 8. Check Project Files
+      - name: Verify Project
+        run: |
+          ls -la project
+          test -f project/settings.gradle
+          test -f project/app/build.gradle
+          test -f project/app/src/main/AndroidManifest.xml
+
+      # 9. Build APK
+      - name: Build BiShiiw Keyboard APK
+        run: |
+          gradle -p project assembleDebug
+
+      # 10. Verify APK
+      - name: Verify APK
+        run: |
+          APK="project/app/build/outputs/apk/debug/app-debug.apk"
+
+          if [ ! -f "$APK" ]; then
+            echo "APK NOT FOUND!"
+            exit 1
+          fi
+
+          ls -lh "$APK"
+
+      # 11. Upload APK
+      - name: Upload BiShiiw Keyboard APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Bishiiw-Keyboard-APK
+          path: project/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
