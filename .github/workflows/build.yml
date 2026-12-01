@@ -7,8 +7,12 @@ on:
       - main
       - master
 
+permissions:
+  contents: read
+
 jobs:
   build:
+    name: Build BiShiiw Keyboard
     runs-on: ubuntu-latest
 
     steps:
@@ -21,39 +25,85 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Android SDK
+      - name: Locate Android SDK
+        shell: bash
         run: |
           echo "ANDROID_HOME=$ANDROID_HOME" >> $GITHUB_ENV
           echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> $GITHUB_ENV
 
-          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -n 1)
+          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" \
+            -type f -name sdkmanager | sort | tail -n 1)
 
+          if [ -z "$SDKMANAGER" ]; then
+            echo "SDKMANAGER NOT FOUND"
+            exit 1
+          fi
+
+          echo "SDKMANAGER=$SDKMANAGER" >> $GITHUB_ENV
           echo "$(dirname "$SDKMANAGER")" >> $GITHUB_PATH
           echo "$ANDROID_HOME/platform-tools" >> $GITHUB_PATH
 
-      - name: Accept Licenses and Install SDK
+      - name: Accept Android Licenses
         run: |
-          yes | sdkmanager --licenses || true
+          yes | "$SDKMANAGER" --licenses || true
 
-          sdkmanager \
+      - name: Install Android SDK Packages
+        run: |
+          "$SDKMANAGER" \
             "platform-tools" \
             "platforms;android-35" \
             "build-tools;35.0.0"
 
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
-
-      - name: Install Gradle
+      - name: Install Gradle 8.11.1
         run: |
           wget -q https://services.gradle.org/distributions/gradle-8.11.1-bin.zip
           unzip -q gradle-8.11.1-bin.zip
-          echo "$PWD/gradle-8.11.1/bin" >> $GITHUB_PATH
+          echo "$GITHUB_WORKSPACE/gradle-8.11.1/bin" >> $GITHUB_PATH
 
-      - name: Build APK
-        run: gradle assembleDebug
+      - name: Find Android Project Automatically
+        shell: bash
+        run: |
+          SETTINGS=$(find "$GITHUB_WORKSPACE" \
+            -type f \
+            \( -name settings.gradle -o -name settings.gradle.kts \) \
+            -not -path '*/.git/*' \
+            -print -quit)
 
-      - name: Upload APK
+          if [ -z "$SETTINGS" ]; then
+            echo "ERROR: Gradle settings file not found!"
+            find "$GITHUB_WORKSPACE" -maxdepth 5 -type f
+            exit 1
+          fi
+
+          PROJECT_DIR=$(dirname "$SETTINGS")
+
+          echo "PROJECT_DIR=$PROJECT_DIR" >> $GITHUB_ENV
+
+          echo "Project found:"
+          echo "$PROJECT_DIR"
+
+          ls -la "$PROJECT_DIR"
+
+      - name: Build BiShiiw Keyboard APK
+        run: |
+          gradle --no-daemon \
+            -p "$PROJECT_DIR" \
+            assembleDebug
+
+      - name: Verify APK
+        run: |
+          APK="$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk"
+
+          if [ ! -f "$APK" ]; then
+            echo "APK NOT FOUND!"
+            exit 1
+          fi
+
+          ls -lh "$APK"
+
+      - name: Upload BiShiiw Keyboard APK
         uses: actions/upload-artifact@v4
         with:
           name: BiShiiw-Keyboard-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
