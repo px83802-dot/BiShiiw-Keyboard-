@@ -15,70 +15,79 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      # 1. Checkout Repository
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      # 2. Setup Java 17
       - name: Setup Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      # 3. Setup Gradle
       - name: Setup Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
-      # 4. Setup Android SDK
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
-      # 5. Accept Android Licenses
-      - name: Accept Android Licenses
+      - name: Locate Android SDK
         run: |
-          yes | sdkmanager --licenses || true
+          echo "ANDROID_HOME=${ANDROID_HOME:-/usr/local/lib/android/sdk}" >> $GITHUB_ENV
+          echo "ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}" >> $GITHUB_ENV
 
-      # 6. Install Android SDK
+      - name: Find SDK Manager
+        run: |
+          SDK_ROOT="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+
+          SDKMANAGER=$(find "$SDK_ROOT/cmdline-tools" \
+            -type f -name sdkmanager 2>/dev/null | sort -V | tail -n 1)
+
+          if [ -z "$SDKMANAGER" ]; then
+            echo "SDK Manager not found!"
+            exit 1
+          fi
+
+          echo "SDKMANAGER=$SDKMANAGER" >> $GITHUB_ENV
+          echo "$(dirname "$SDKMANAGER")" >> $GITHUB_PATH
+
+      - name: Accept Licenses
+        run: |
+          yes | "$SDKMANAGER" --sdk_root="$ANDROID_SDK_ROOT" --licenses || true
+
       - name: Install Android SDK 35
         run: |
-          sdkmanager --install "platforms;android-35"
-          sdkmanager --install "build-tools;35.0.0"
+          "$SDKMANAGER" --sdk_root="$ANDROID_SDK_ROOT" \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0"
 
-      # 7. Extract Project ZIP
-      - name: Extract BiShiiw Keyboard ZIP
+      - name: Extract Project ZIP
         run: |
           ZIP_FILE=$(find . -maxdepth 1 -type f \
             -iname "Bishiiw_Keyboard_GitHub_Project_With_Icon.zip" \
             | head -n 1)
 
           if [ -z "$ZIP_FILE" ]; then
-            echo "ERROR: Project ZIP not found!"
+            echo "Project ZIP not found!"
             exit 1
           fi
 
           mkdir -p project
-
           unzip -o "$ZIP_FILE" -d project
 
-          echo "Project extracted successfully!"
+          echo "ZIP extracted successfully!"
 
-      # 8. Check Project Files
       - name: Verify Project
         run: |
-          ls -la project
           test -f project/settings.gradle
           test -f project/app/build.gradle
           test -f project/app/src/main/AndroidManifest.xml
 
-      # 9. Build APK
-      - name: Build BiShiiw Keyboard APK
+          echo "Project verified!"
+
+      - name: Build APK
         run: |
           gradle -p project assembleDebug
 
-      # 10. Verify APK
       - name: Verify APK
         run: |
           APK="project/app/build/outputs/apk/debug/app-debug.apk"
@@ -90,8 +99,7 @@ jobs:
 
           ls -lh "$APK"
 
-      # 11. Upload APK
-      - name: Upload BiShiiw Keyboard APK
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: Bishiiw-Keyboard-APK
